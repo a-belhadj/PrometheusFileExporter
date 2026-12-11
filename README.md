@@ -6,6 +6,8 @@
 - [Try it](#try-it)
   - [Docker-Compose](#docker-compose)
   - [Directly on your system](#directly-on-your-system)
+  - [Docker image](#docker-image)
+  - [Tests](#tests)
 - [Drivers](#drivers)
   - [DriverLocal](#driverlocal)
   - [Write your own driver](#write-your-own-driver)
@@ -52,6 +54,7 @@ Use environnement variables to override default settings, you can edit them in `
 | SCRAP_INTERVAL_SECONDS | 60         | Interval between two metrics update   |
 | EXPORTER_PORT          | 9000       | Port to expose metrics in container   |
 | YAML_CONFIG_PATH       | config.yml | PATH of PFE configuration file        |
+| LOG_LEVEL              | INFO       | `DEBUG` logs the values at each fetch |
 
 ## Expose the PFE port
 
@@ -59,7 +62,6 @@ Create a `docker-compose.override.yml` with the following lines to expose the po
 
 ```yaml
 # docker-compose.override.yml
-version: '3.6'
 services:
   pfe:
     ports:
@@ -110,7 +112,7 @@ file_stat_count{foo="bar",service="backup_for_my_service"} 1.0
 ## Docker-Compose
 
 A `docker-compose.yml` with Prometheus File Exporter is available.
-For demo purpose, `test.docker-compose.override.yml` can be used to expose a Prometheus and Grafana service.
+For demo purpose, `test.docker-compose.yml` can be used to expose a Prometheus and Grafana service.
 
 Dashboards and Alerts are in `./docker`.
 
@@ -132,13 +134,35 @@ Examples:
 
 ## Directly on your system
 
+You need [uv](https://docs.astral.sh/uv/); it installs Python 3.15 and the dependencies.
+
 Let's try with:
 ```bash
-pip3 install -r requirements.txt
-python3 -m src.exporter
+uv run python -m src.exporter
 ```
 > Use `export` to set environnement variables and configure PFE
 
+
+## Docker image
+
+CI publishes the image to GHCR: `latest` from `main`, and `X.Y.Z` / `X.Y` from `vX.Y.Z` tags.
+Before publishing, [Trivy](https://trivy.dev) fails the build on fixable HIGH/CRITICAL vulnerabilities and [dive](https://github.com/wagoodman/dive) on wasted image space.
+
+```bash
+docker run -p 9000:9000 \
+  -v ./config.yml:/opt/exporter/config.yml:ro \
+  -v /home/backup:/home/backup:ro \
+  ghcr.io/a-belhadj/prometheusfileexporter:latest
+```
+
+> The container runs as `nobody`. If this user cannot read your files, they are not counted (the count drops to 0).
+> In that case, run the container with a user that can read them (`--user`, or `user:` in docker-compose).
+
+## Tests
+
+```bash
+uv run python -m pytest tests
+```
 
 # Drivers
 
@@ -148,7 +172,7 @@ PFE has been designed to support multiple drivers. You can write your own driver
 
 DriverLocal is for local file monitoring.
 
-This `config.yml` will track all files ending with `.tar.bz2` and `.sql` in the directory `/home/backup/mybackups/`
+This `config.yml` will track the `.sql.gz` and `.tar.bz2` files of two directories.
 
 ```yaml
 #config.yml
@@ -234,10 +258,12 @@ Now, use your favorites library/API to gather your values.
 
 ```python
 def get_metrics(self):
-    metrics = dict()
-    metrics["backup_count"] = requests.get("MYAPI")
-    metrics["latest_backup_timestamp"] = datetime.datetime.now().timestamp()
-    metrics["latest_backup_size"] =  len(requests.get("MYAPI"))
-    return metrics
+    files = my_client.list_files()  # your API, add its library with `uv add`
+    latest = max(files, key=lambda f: f.modified_at, default=None)
+    return {
+        "backup_count": len(files),
+        "latest_backup_timestamp": latest.modified_at.timestamp() if latest else 0,
+        "latest_backup_size": latest.size if latest else 0,
+    }
 ```
 
