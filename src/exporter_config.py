@@ -1,5 +1,5 @@
 from logging import getLogger
-from utils import str_to_class
+from src.utils import str_to_class
 
 
 class ExporterConfig:

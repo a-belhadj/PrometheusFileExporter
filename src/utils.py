@@ -1,4 +1,4 @@
-from drivers import *  # DO NOT DELETE !
+import src.drivers as drivers
 
 
 def open_yaml(path):
@@ -12,8 +12,7 @@ def open_yaml(path):
 
 
 def str_to_class(class_name):
-    from sys import modules
     try:
-        return getattr(modules[__name__], class_name)
+        return getattr(drivers, class_name)
     except AttributeError:
         raise NotImplementedError(f'Error in your config file, "{class_name}" is not a valid driver name.')

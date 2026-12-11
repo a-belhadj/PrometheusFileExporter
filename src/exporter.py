@@ -3,13 +3,13 @@
 from os import getenv
 from prometheus_client import start_http_server, CollectorRegistry
 import logging
-from app_metrics import AppMetrics
+from src.app_metrics import AppMetrics
 
 
 def main():
 
     logging.basicConfig(
-        level=logging.DEBUG,
+        level=getenv("LOG_LEVEL", "INFO").upper(),
         format='%(asctime)s %(levelname)s %(message)s'
     )
 

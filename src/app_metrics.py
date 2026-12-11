@@ -2,8 +2,8 @@ from time import sleep
 import logging
 from prometheus_client import Gauge
 
-from exporter_config import ExporterConfig
-from utils import open_yaml
+from src.exporter_config import ExporterConfig
+from src.utils import open_yaml
 
 
 class AppMetrics:
@@ -63,12 +63,17 @@ class AppMetrics:
             raise KeyError('Error in your config file, "services" is missing.')
 
         for service, config in services.items():
+            extra_labels = config.get("extra_labels") or dict()
+            unknown = set(extra_labels) - set(self.extra_labels_default)
+            if unknown:
+                raise ValueError(f'Error in your config file, extra_labels {sorted(unknown)} in "{service}" '
+                                 'are not declared in extra_labels_definition.')
             try:
                 list_config[service] = ExporterConfig(
                     service = service,
                     driver = config["driver"]["name"],
                     driver_config = config["driver"].get("config", dict()),
-                    extra_labels = self.extra_labels_default | config.get("extra_labels", dict())
+                    extra_labels = self.extra_labels_default | extra_labels
                 )
             except KeyError as e:
                 raise KeyError(f'Error in your config file, "{e.args[0]}" is missing in "{service}".')
@@ -87,24 +92,27 @@ class AppMetrics:
         """
 
         for service, config in self.exporter_configs.items():
-            metrics = config.driver.get_metrics()
+            # One failing service (e.g. file removed during a backup rotation) must not kill the exporter
             try:
+                metrics = config.driver.get_metrics()
                 backup_count = int(metrics["backup_count"])
                 latest_backup_timestamp = int(metrics["latest_backup_timestamp"])
                 latest_backup_size = int(metrics["latest_backup_size"])
             except KeyError:
-                raise KeyError(f'Method get_metrics in {config.driver.__class__.__name__} '
-                               f'does not return a dict with required keys\n'
-                               'get_metrics should returns a dict with backup_count, latest_backup_size '
-                               'and latest_backup_timestamp '
-                               '(e.g {"backup_count":10,"latest_backup_size":1000,'
-                               ' "latest_backup_timestamp":1647253229})')
-            try:
-                self.backup_count.labels(**config.extra_labels).set(backup_count)
-                self.latest_backup_timestamp.labels(**config.extra_labels).set(latest_backup_timestamp)
-                self.latest_backup_size.labels(**config.extra_labels).set(latest_backup_size)
-            except ValueError:
-                raise ValueError(f'Extra label in service={service} not declared in extra_labels_definition')
+                self.logging.error(f'Method get_metrics in {config.driver.__class__.__name__} '
+                                   'does not return a dict with required keys. '
+                                   'get_metrics should return a dict with backup_count, latest_backup_size '
+                                   'and latest_backup_timestamp '
+                                   '(e.g {"backup_count":10,"latest_backup_size":1000,'
+                                   ' "latest_backup_timestamp":1647253229})')
+                continue
+            except Exception:
+                self.logging.exception(f"Failed to fetch metrics for service={service}")
+                continue
 
-            self.logging.info(
+            self.backup_count.labels(**config.extra_labels).set(backup_count)
+            self.latest_backup_timestamp.labels(**config.extra_labels).set(latest_backup_timestamp)
+            self.latest_backup_size.labels(**config.extra_labels).set(latest_backup_size)
+
+            self.logging.debug(
                 f'service={service} backup_count={backup_count} latest_backup_timestamp={latest_backup_timestamp} latest_backup_size={latest_backup_size}')

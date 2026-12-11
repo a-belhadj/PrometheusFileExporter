@@ -9,7 +9,7 @@ class DriverInterface:
 
     def get_metrics(self):
         raise NotImplementedError(f'Method get_metrics not implemented in {self.__class__.__name__}\n'
-                                  'get_metrics should returns a dict with backup_count, '
+                                  'get_metrics should return a dict with backup_count, '
                                   'latest_backup_size and latest_backup_timestamp '
                                   '(e.g {"backup_count":10,"latest_backup_size":1000, '
-                                  'ExporterConfig"latest_backup_timestamp":1647253229})')
+                                  '"latest_backup_timestamp":1647253229})')
